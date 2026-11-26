@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WMAX CLIPPING</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b12;color:#fff;font-family:Arial,sans-serif}
+header{text-align:center;padding:28px 15px;background:#151522;border-bottom:1px solid #333}
+h1{margin:0;color:#a78bfa;letter-spacing:2px}
+header p{color:#aaa}
+main{max-width:850px;margin:25px auto;padding:20px}
+.panel{background:#171724;padding:22px;border:1px solid #343448;border-radius:15px;margin-bottom:18px}
+label{display:block;margin:14px 0 7px;color:#ddd}
+input,select,button{width:100%;padding:12px;border-radius:8px;border:1px solid #444;background:#10101a;color:white}
+input[type=color]{height:45px;padding:4px}
+button{background:#7c3aed;border:0;font-weight:bold;cursor:pointer;margin-top:18px}
+button:disabled{opacity:.5;cursor:not-allowed}
+video{width:100%;max-height:360px;background:#000;margin-top:15px;border-radius:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#status{color:#c4b5fd;white-space:pre-wrap;margin-top:15px}
+#downloads a{display:block;color:#c4b5fd;margin:10px 0}
+small{color:#aaa}
+@media(max-width:600px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+<h1>WMAX CLIPPING</h1>
+<p>Create and export your short video clips</p>
+</header>
+
+<main>
+<div class="panel">
+<h2>1. Add your video</h2>
+<label>Upload a video file</label>
+<input id="file" type="file" accept="video/*">
+<video id="video" controls playsinline></video>
+<small>For best results, upload a video stored on your device.</small>
+</div>
+
+<div class="panel">
+<h2>2. Clip settings</h2>
+<div class="grid">
+<div>
+<label>Number of clips (1–40)</label>
+<input id="count" type="number" min="1" max="40" value="3">
+</div>
+<div>
+<label>Clip length</label>
+<select id="duration">
+<option value="20">20 seconds</option>
+<option value="25">25 seconds</option>
+<option value="30">30 seconds</option>
+</select>
+</div>
+<div>
+<label>Video quality</label>
+<select id="quality">
+<option value="720">720p</option>
+<option value="1080" selected>1080p</option>
+<option value="1440">1440p</option>
+<option value="2160">4K</option>
+</select>
+</div>
+<div>
+<label>Aspect ratio</label>
+<select id="ratio">
+<option value="9:16">9:16 Portrait</option>
+<option value="16:9">16:9 Landscape</option>
+<option value="1:1">1:1 Square</option>
+</select>
+</div>
+<div>
+<label>Caption font</label>
+<select id="font">
+<option>Arial</option><option>Impact</option>
+<option>Georgia</option><option>Verdana</option>
+<option>Tahoma</option>
+</select>
+</div>
+<div>
+<label>Caption size</label>
+<input id="fontsize" type="number" min="12" max="100" value="36">
+</div>
+<div>
+<label>Caption colour</label>
+<input id="colour" type="color" value="#ffffff">
+</div>
+<div>
+<label>Caption position</label>
+<select id="position">
+<option value="top">Top</option>
+<option value="middle">Middle</option>
+<option value="bottom" selected>Bottom</option>
+</select>
+</div>
+</div>
+<label>Caption text</label>
+<input id="caption" type="text" placeholder="Enter your caption">
+<button id="create">CREATE CLIPS</button>
+<div id="status"></div>
+<div id="downloads"></div>
+</div>
+
+<div class="panel">
+<h2>About this version</h2>
+<small>This starter version selects evenly spaced sections of your uploaded video. It does not yet use AI to detect exciting moments. Browser export is WebM; quality and device performance depend on your browser and hardware. Website links to social media pages are not supported as video sources here.</small>
+</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const video=document.getElementById('video');
+const fileInput=document.getElementById('file');
+const statusBox=document.getElementById('status');
+const downloads=document.getElementById('downloads');
+let videoURL=null;
+
+fileInput.addEventListener('change',()=>{
+  const file=fileInput.files[0];
+  if(!file)return;
+  if(videoURL)URL.revokeObjectURL(videoURL);
+  videoURL=URL.createObjectURL(file);
+  video.src=videoURL;
+  downloads.innerHTML='';
+  statusBox.textContent='Video loaded. Choose your settings.';
+});
+
+function waitForEvent(target,event){
+  return new Promise((resolve,reject)=>{
+    target.addEventListener(event,resolve,{once:true});
+    target.addEventListener('error',reject,{once:true});
+  });
+}
+
+async function seekTo(time){
+  video.currentTime=Math.min(time,Math.max(0,video.duration-.1));
+  await waitForEvent(video,'seeked');
+}
+
+function recordCanvas(canvas,seconds,fps){
+  return new Promise((resolve,reject)=>{
+    const stream=canvas.captureStream(fps);
+    const mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+      ?'video/webm;codecs=vp9':'video/webm';
+    let recorder;
+    try{recorder=new MediaRecorder(stream,{mimeType:mime});}
+    catch(e){reject(e);return;}
+    const chunks=[];
+    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+    recorder.onerror=()=>reject(new Error('Recording failed.'));
+    recorder.onstop=()=>{
+      stream.getTracks().forEach(t=>t.stop());
+      resolve(new Blob(chunks,{type:'video/webm'}));
+    };
+    recorder.start();
+    video.play().catch(reject);
+    setTimeout(()=>{
+      video.pause();
+      recorder.stop();
+    },seconds*1000);
+  });
+}
+
+async function makeClip(index,total,seconds,canvas,ctx,zip){
+  const maxStart=Math.max(0,video.duration-seconds);
+  const start=total===1?0:maxStart*(index/(total-1));
+  await seekTo(start);
+
+  const draw=()=>{
+    if(video.readyState>=2){
+      ctx.fillStyle='#000';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      const w=canvas.width,h=canvas.height;
+      const scale=Math.max(w/video.videoWidth,h/video.videoHeight);
+      const dw=video.videoWidth*scale,dh=video.videoHeight*scale;
+      ctx.drawImage(video,(w-dw)/2,(h-dh)/2,dw,dh);
+
+      const caption=document.getElementById('caption').value;
+      if(caption){
+        const size=Number(document.getElementById('fontsize').value)||36;
+        ctx.font=`bold ${size}px ${document.getElementById('font').value}`;
+        ctx.textAlign='center';
+        ctx.fillStyle=document.getElementById('colour').value;
+        ctx.strokeStyle='#000';
+        ctx.lineWidth=4;
+        let y=document.getElementById('position').value==='top'?size+25:
+          document.getElementById('position').value==='middle'?h/2:h-size-35;
+        ctx.strokeText(caption,w/2,y);
+        ctx.fillText(caption,w/2,y);
+      }
+    }
+    if(!video.paused)requestAnimationFrame(draw);
+  };
+  video.addEventListener('play',draw,{once:true});
+  const blob=await recordCanvas(canvas,seconds,30);
+  zip.file(`WMAX_CLIP_${String(index+1).padStart(2,'0')}.webm`,blob);
+}
+
+document.getElementById('create').addEventListener('click',async()=>{
+  const button=document.getElementById('create');
+  if(!video.src||!Number.isFinite(video.duration)){
+    statusBox.textContent='Please upload a video first.';
+    return;
+  }
+  const count=Number(document.getElementById('count').value);
+  const seconds=Number(document.getElementById('duration').value);
+  if(!Number.isInteger(count)||count<1||count>40){
+    statusBox.textContent='Choose between 1 and 40 clips.';
+    return;
+  }
+  if(video.duration<seconds){
+    statusBox.textContent='Your video must be at least '+seconds+' seconds long.';
+    return;
+  }
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){
+    statusBox.textContent='Your browser does not support video recording.';
+    return;
+  }
+
+  button.disabled=true;
+  downloads.innerHTML='';
+  const zip=new JSZip();
+  const canvas=document.createElement('canvas');
+  const ratio=document.getElementById('ratio').value;
+  const quality=Number(document.getElementById('quality').value);
+  const [rw,rh]=ratio.split(':').map(Number);
+  canvas.width=Math.round(quality*(rw/rh));
+  canvas.height=quality;
+  const ctx=canvas.getContext('2d');
+
+  try{
+    for(let i=0;i<count;i++){
+      statusBox.textContent=`Creating clip ${i+1} of ${count}...`;
+      await makeClip(i,count,seconds,canvas,ctx,zip);
+    }
+    statusBox.textContent='Preparing ZIP file...';
+    const result=await zip.generateAsync({type:'blob'});
+    const url=URL.createObjectURL(result);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='WMAX_CLIPPING.zip';
+    link.textContent='Download all '+count+' clips (ZIP)';
+    downloads.appendChild(link);
+    statusBox.textContent='Finished! Your clips are ready.';
+  }catch(error){
+    statusBox.textContent='Could not create clips: '+error.message;
+  }finally{
+    button.disabled=false;
+    video.pause();
+  }
+});
+</script>
+</body>
+</html>
